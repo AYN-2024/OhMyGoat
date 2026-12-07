@@ -8511,7 +8511,8 @@ const up = e => { if (aim.pending) { aim.pending = false; return; } if (!aim.on)
 cvs.addEventListener('pointerup', up);
 (() => { // ===== player zoom =====
   const MIN = 0.4, MAX = 1.5; let saved = NaN; try { saved = parseFloat(localStorage.getItem('omgZoomP')); } catch (_) {}
-  const set = u => { window.__zoomU = Math.max(MIN, Math.min(MAX, u)); try { localStorage.setItem('omgZoomP', String(window.__zoomU)); } catch (_) {} };
+  const ZOK = /zoom/.test(location.hash); if (!ZOK) window.__zoomU = 0.55;
+  const set = u => { if (!ZOK) return; window.__zoomU = Math.max(MIN, Math.min(MAX, u)); try { localStorage.setItem('omgZoomP', String(window.__zoomU)); } catch (_) {} };
   set(isFinite(saved) ? saved : 0.5);
   cvs.style.touchAction = 'none';
   cvs.addEventListener('wheel', e => { e.preventDefault(); set(window.__zoomU * Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
@@ -8528,7 +8529,8 @@ cvs.addEventListener('pointerup', up);
   for (const [t, k] of [['+', 1.15], ['−', 1 / 1.15]]) { const b = document.createElement('div'); b.textContent = t;
     b.style.cssText = 'width:44px;height:44px;border-radius:50%;border:1.5px solid rgba(255,205,130,.55);color:rgba(255,215,150,.85);background:rgba(20,12,6,.35);font:300 28px/42px Georgia,serif;text-align:center;cursor:pointer';
     b.addEventListener('pointerdown', e => { e.stopPropagation(); e.preventDefault(); set(window.__zoomU * k); }); box.appendChild(b); }
-  document.body.appendChild(box);
+  if (ZOK) document.body.appendChild(box);
+  if (!ZOK) window.__zoomU = 0.55;
 })(); cvs.addEventListener('pointercancel', () => { aim.on = false; aim.pending = false; });
 function beginAim() { if (S === 'play') SFX.aimStart(); aim.on = true; aim.pending = false; aim.beatT = 0; aim.valid = false; }
 function aimVel() {
@@ -8975,6 +8977,9 @@ function camUpdate(rdt) {
   if (HERO > 0 && tiger.pose) { tx = (goat.x + tiger.x) / 2; ty = (goat.y + tiger.y) / 2 - 60; tz = 2.35; }
   if (S === 'summit' || S === 'won') { tx = 900; ty = 330; tz = 1.45; }
   if (S === 'title') { tx = 860; ty = GY - 50; }
+  { const zi = window.__zin !== undefined ? realT - window.__zin : 99; // opening: close on the goat, then pull back
+    const e = zi < 1 ? 1 : zi < 3.5 ? 1 - ((zi - 1) / 2.5) ** 2 * (3 - 2 * (zi - 1) / 2.5) : 0;
+    if (e > 0 && S === 'play') { tz *= 1 + 1.2 * e; tx = goat.x; ty = goat.y - 50; } }
   tz *= (window.__zoomU || 1); tz = Math.max(tz, viewW / W);
   const vw = viewW / cam.z, vh = viewH / cam.z;
   tx = vw >= W ? W / 2 : Math.max(vw / 2, Math.min(W - vw / 2, tx));
@@ -9263,7 +9268,7 @@ loadAll(() => {
   $('load').classList.add('gone'); $('title').classList.add('show');
   requestAnimationFrame(frame);
 });
-$('play').addEventListener('click', () => { initAudio(); TEST = false; BOUNCE = !/nobounce/.test(location.hash); $('retest').classList.remove('show'); $('title').classList.remove('show'); startRun(true); });
+$('play').addEventListener('click', () => { window.__zin = realT; setTimeout(() => { cam.z = Math.max(cam.z, 2.1 * 2.2 * (window.__zoomU || 1)); cam.x = goat.x; cam.y = goat.y - 50; }, 0); initAudio(); TEST = false; BOUNCE = !/nobounce/.test(location.hash); $('retest').classList.remove('show'); $('title').classList.remove('show'); startRun(true); });
 $('btest').addEventListener('click', () => { initAudio(); $('title').classList.remove('show'); startBounceTest(); });
   $('blab').addEventListener('click', () => { initAudio(); startLab(); });
   if (/lab/.test(location.hash)) setTimeout(startLab, 300);
@@ -9274,8 +9279,8 @@ $('again').addEventListener('click', () => { initAudio(); $('win').classList.rem
 </script>
 <svg width="0" height="0" style="position:absolute"><filter id="grade" color-interpolation-filters="sRGB"><feColorMatrix in="SourceGraphic" type="matrix" values="0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0" result="l"/><feComponentTransfer in="l" result="g"><feFuncR type="table" tableValues="0.000 0.000 0.014 0.030 0.052 0.085 0.158 0.226 0.375 0.545 0.680 0.760 0.806 0.842 0.864 0.881 0.889 0.898 0.904 0.914 0.920 0.928 0.950 0.993 0.993 0.994 0.994 0.995 0.996 0.996 0.996 0.997 1.000"/><feFuncG type="table" tableValues="0.000 0.000 0.008 0.018 0.031 0.053 0.111 0.164 0.284 0.426 0.554 0.627 0.681 0.722 0.751 0.776 0.788 0.802 0.811 0.824 0.831 0.843 0.870 0.971 0.973 0.976 0.977 0.979 0.984 0.984 0.985 0.988 1.000"/><feFuncB type="table" tableValues="0.000 0.000 0.004 0.008 0.016 0.030 0.070 0.110 0.197 0.308 0.403 0.455 0.504 0.539 0.568 0.596 0.612 0.629 0.640 0.655 0.664 0.677 0.711 0.905 0.910 0.914 0.917 0.921 0.929 0.930 0.932 0.937 0.960"/></feComponentTransfer><feComposite in="g" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.75" k3="0.25" k4="0"/></filter></svg><script>(function(){ let on = !/nograde/.test(location.hash); const ap = () => document.querySelectorAll('canvas').forEach(c => { if (c.width > 200) c.style.filter = on ? 'url(#grade)' : ''; });
   setInterval(ap, 1000); ap(); addEventListener('keydown', e => { if (e.key === 'g' || e.key === 'G') { on = !on; ap(); } }); })();</script>
-<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v14 · 7 Dec 12:55</div>
-<script>window.__VER = 'v14 · 7 Dec 12:55'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
+<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v15 · 7 Dec 12:45</div>
+<script>window.__VER = 'v15 · 7 Dec 12:45'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
 <div id="pz" style="position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(10,6,2,.6);color:#f6e2bd;font:600 26px 'Cormorant Garamond',Georgia,serif;text-shadow:0 2px 10px #000">Paused · tap to go on</div>
 <script>(function(){
   const pz = document.getElementById('pz');

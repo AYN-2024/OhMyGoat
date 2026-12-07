@@ -8143,6 +8143,13 @@ let holds = [];
 function buildHolds() {
   holds = HOLD_DEF.map((d, i) => ({ i, x: d[0], y: d[1], type: d[2], solid: !!d[3], cp: !!d[3], flip: !!d[4],
     w: d[3] ? 96 : HW[d[2]], state: 'ok', t: 0, life: LIFE[d[2]], ph: Math.random() * 3, per: 1.7 + Math.random() * 1.4, shake: 0 }));
+  // selective crumbling: 1 weak foothold low (2..9), 2 high (11..17), none adjacent; all other small ones are solid
+  const pick = (lo, hi, n, taken) => { const c = []; for (let i = lo; i <= hi; i++) if (!holds[i].cp && !taken.some(t => Math.abs(t - i) < 2)) c.push(i);
+    const r = []; while (r.length < n && c.length) { const k = c.splice(Math.floor(Math.random() * c.length), 1)[0]; if (!r.concat(taken).some(t => Math.abs(t - k) < 2)) r.push(k); } return r; };
+  const lowW = pick(2, 9, 1, []), weak = lowW.concat(pick(11, holds.length - 1, 2, lowW));
+  if (/allcrumble/.test(location.hash)) holds.forEach(h => { h.weak = !h.cp; });
+  else holds.forEach((h, i) => { h.weak = weak.includes(i); if (!h.cp && !h.weak) h.solid = true; });
+  window.__weak = holds.filter(h => h.weak).map(h => h.i);
 }
 function platY(p, x) {
   const P = p.pts; if (x < P[0][0] - 10 || x > P[P.length - 1][0] + 10) return null;
@@ -8160,7 +8167,7 @@ function introStart() {
   document.getElementById('skip').classList.add('show');
 }
 function introEnd(save) {
-  INTRO.on = false; INTRO.step = 0; const t = document.getElementById('tour'); t.className = ''; document.getElementById('skip').classList.remove('show');
+  if (INTRO.on) INTRO.endT = realT; INTRO.on = false; INTRO.step = 0; const t = document.getElementById('tour'); t.className = ''; document.getElementById('skip').classList.remove('show');
   if (save) { INTRO.done = true; try { localStorage.setItem('omgIntro', '1'); } catch (_) {} }
 }
 function introLeap() { if (!INTRO.on || INTRO.step !== 1) return; INTRO.step = 2; INTRO.t = 0;
@@ -8530,7 +8537,8 @@ function tigerUpdate(dt) {
     if (gd0 < 150 && Math.abs(tgt - T.s) < 160) tgt = T.s + 25 * Math.sin(T.phase * 1.7) - (tgt > T.s ? 8 : -8); // can't get closer: paces back and forth, never stands still
     const d = tgt - T.s, p = rAt(T.rk, T.s), cling = Math.abs(p.dy) > Math.abs(p.dx) * 0.7;
     const pulse = cling ? 0.45 + 1.1 * Math.max(0, Math.sin(T.phase * 6.5)) ** 1.5 : 0.7 + 0.5 * Math.max(0, Math.sin(T.phase * 9));
-    T.s += Math.sign(d) * Math.min(Math.abs(d), (goat.feeding ? TC.stalk : watched ? TC.crawl : TC.fast) * (gd0 > 760 && !goat.feeding ? 2.4 : 1) * pulse * dt);
+    const learn = INTRO.on || realT - (INTRO.endT === undefined ? -99 : INTRO.endT) < 6; T.learn = learn;
+    T.s += Math.sign(d) * Math.min(Math.abs(d), (goat.feeding || learn ? TC.stalk : watched ? TC.crawl : TC.fast) * (gd0 > 760 && !goat.feeding ? 2.4 : 1) * pulse * dt);
     // claw cling (test): watched too long on bare rock, it loses grip and slides to the big ledge below
     const atLedge = TR[T.rk].L.some(L => Math.abs(L - T.s) < 8);
     T.clingW = cling && !atLedge && watched ? (T.clingW || 0) + dt : 0;
@@ -8538,7 +8546,7 @@ function tigerUpdate(dt) {
     T.clawT = (T.clawT || 0) - dt; if (cling && T.clawT <= 0) { T.clawT = 0.9 + Math.random() * 0.6; const dd = Math.hypot(goat.x - T.x, goat.y - T.y); if (dd < 900) SFX.claws(0.45 * (1 - dd / 900)); }
     poseTigerR(); edgeCue(T, dt);
     const gd = Math.hypot(goat.x - T.x, goat.y - T.y);
-    if (goat.state === 'ground' && !goat.compress && T.cool <= 0 && (gd < TC.range || (Math.abs(rNear(T.rk, goat.x, goat.y) - T.s) < 70 && gd < TC.reach))) { // strike only in range, telegraphed (C21)
+    if (!learn && goat.state === 'ground' && !goat.compress && T.cool <= 0 && (gd < TC.range || (Math.abs(rNear(T.rk, goat.x, goat.y) - T.s) < 70 && gd < TC.reach))) { // strike only in range, telegraphed (C21)
       T.state = 'crouch'; T.t = 0; T.goatLeft = false; T.minD = 1e9; T.tx = goat.x; T.ty = goat.y; T.cr0 = realT; T.early = 0; SFX.growl(1); buzz(20);
     }
     return;
@@ -8806,6 +8814,8 @@ function holdsUpdate(dt) {
     h.ph += dt; if (h.flare) h.flare = Math.max(0, h.flare - dt * 2);
     if (h.state === 'broken') { h.bt = (h.bt || 0) + dt; if (h.bt >= REGROW.t) { h.state = 'ok'; h.t = 0; h.shake = 0; h.bt = 0; h.grow = 0; h.flare = 1; SFX.regrow(h); pebbles(h.x, h.y + 4, 3, h.w * 0.4, 12); } }
     if (h.grow !== undefined && h.grow < 1) h.grow = Math.min(1, h.grow + dt / 0.6);
+    if (h.weak && h.state === 'ok') { h.wt = (h.wt || Math.random() * 2) - dt; if (h.wt <= 0) { h.wt = 2.2 + Math.random() * 1.6; h.tw = 0.22; pebbles(h.x + (Math.random() - 0.5) * h.w * 0.4, h.y + 8, 2, 6, 6); }  // trembles and sheds grit: this one will break
+      if (h.tw > 0) { h.tw -= dt; h.shake = 1.4; } else h.shake = 0; }
     if (h.state === 'crumble') {
       const was = h.t / h.life; h.t += dt; const k = h.t / h.life;
       h.shake = k * k * 3.2;
@@ -8926,13 +8936,18 @@ function render() {
   const slow = 1 - Math.min(1, (tScale - TUNE.slow) / (1 - TUNE.slow));
   for (const h of holds) {
     if (h.state === 'broken') continue;
-    const im = h.state === 'crumble' && h.t / h.life > 0.55 ? IMG.ledge1 : IMG.ledge0, m = FM.ledge0;
+    const im = h.weak || (h.state === 'crumble' && h.t / h.life > 0.55) ? IMG.ledge1 : IMG.ledge0, m = FM.ledge0;
     const s = h.w / m.w, w = m.w * s, hh = m.h * s * 0.58;
     const jx = (Math.random() - 0.5) * h.shake, jy = (Math.random() - 0.5) * h.shake * 0.5;
     const ga = h.grow === undefined ? 1 : h.grow;
     c.save(); c.translate(h.x + jx, h.y + jy + (1 - ga) * 14); if (h.flip) c.scale(-1, 1);
     c.globalAlpha = 0.55 * ga; c.drawImage(shadowBlob, -w * 0.7, -hh * 0.1, w * 1.2, hh * 1.5); c.globalAlpha = ga;
-    c.drawImage(im, -w * 0.62, -hh * 0.08, w, hh); c.globalAlpha = 1; c.restore();
+    c.drawImage(im, -w * 0.62, -hh * 0.08, w, hh);
+    if (h.weak && h.state !== 'broken') { c.globalAlpha = 0.5 * ga; c.fillStyle = '#120a04'; c.fillRect(-w * 0.62, -hh * 0.1, w, hh * 0.28);
+      c.globalAlpha = 0.95 * ga; c.strokeStyle = '#0b0602'; c.lineWidth = Math.max(1.6, w * 0.035); c.beginPath();
+      c.moveTo(-w * 0.18, -hh * 0.06); c.lineTo(-w * 0.1, hh * 0.18); c.lineTo(-w * 0.16, hh * 0.34); c.lineTo(-w * 0.06, hh * 0.55);
+      c.moveTo(w * 0.12, -hh * 0.05); c.lineTo(w * 0.05, hh * 0.2); c.lineTo(w * 0.1, hh * 0.4); c.stroke(); }
+    c.globalAlpha = 1; c.restore();
   }
   lay(1);
   // tiger
@@ -9134,8 +9149,8 @@ $('again').addEventListener('click', () => { initAudio(); $('win').classList.rem
 </script>
 <svg width="0" height="0" style="position:absolute"><filter id="grade" color-interpolation-filters="sRGB"><feColorMatrix in="SourceGraphic" type="matrix" values="0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0" result="l"/><feComponentTransfer in="l" result="g"><feFuncR type="table" tableValues="0.000 0.000 0.014 0.030 0.052 0.085 0.158 0.226 0.375 0.545 0.680 0.760 0.806 0.842 0.864 0.881 0.889 0.898 0.904 0.914 0.920 0.928 0.950 0.993 0.993 0.994 0.994 0.995 0.996 0.996 0.996 0.997 1.000"/><feFuncG type="table" tableValues="0.000 0.000 0.008 0.018 0.031 0.053 0.111 0.164 0.284 0.426 0.554 0.627 0.681 0.722 0.751 0.776 0.788 0.802 0.811 0.824 0.831 0.843 0.870 0.971 0.973 0.976 0.977 0.979 0.984 0.984 0.985 0.988 1.000"/><feFuncB type="table" tableValues="0.000 0.000 0.004 0.008 0.016 0.030 0.070 0.110 0.197 0.308 0.403 0.455 0.504 0.539 0.568 0.596 0.612 0.629 0.640 0.655 0.664 0.677 0.711 0.905 0.910 0.914 0.917 0.921 0.929 0.930 0.932 0.937 0.960"/></feComponentTransfer><feComposite in="g" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.75" k3="0.25" k4="0"/></filter></svg><script>(function(){ let on = !/nograde/.test(location.hash); const ap = () => document.querySelectorAll('canvas').forEach(c => { if (c.width > 200) c.style.filter = on ? 'url(#grade)' : ''; });
   setInterval(ap, 1000); ap(); addEventListener('keydown', e => { if (e.key === 'g' || e.key === 'G') { on = !on; ap(); } }); })();</script>
-<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v21 · 7 Dec 16:55</div>
-<script>window.__VER = 'v21 · 7 Dec 16:55'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
+<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v22 · 7 Dec 17:15</div>
+<script>window.__VER = 'v22 · 7 Dec 17:15'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
 <div id="pz" style="position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(10,6,2,.6);color:#f6e2bd;font:600 26px 'Cormorant Garamond',Georgia,serif;text-shadow:0 2px 10px #000">Paused · tap to go on</div>
 <script>(function(){
   const pz = document.getElementById('pz');

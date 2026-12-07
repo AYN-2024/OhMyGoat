@@ -7859,7 +7859,8 @@ window.__MUSIC = (function () {
   'use strict';
   const A = window.__M3A || {};                      // base64 m4a assets, inlined by rules_music3.py
   const M = { on: true, vol: 0.7, ready: false, tension: 0, prog: 0, style: 'blend', styles: ['blend'], dead: false };
-  try { if (localStorage.getItem('omgMusic') === '0') M.on = false; } catch (_) {}
+  // music off is remembered for this visit only (12-07: an 'off' saved on Master's laptop kept the music silent across versions)
+  try { localStorage.removeItem('omgMusic'); if (sessionStorage.getItem('omgMusic') === '0') M.on = false; } catch (_) {}
   const AT = [-1, -1, 0.4, 0.68];                     // when each layer joins (climb progress), as in music2 blend
   let ac = null, out, duck, lp, gains = [], tg, cueBuf = {}, nearT = -9, last = new Map(), starting = false;
   const b64 = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
@@ -7898,7 +7899,7 @@ window.__MUSIC = (function () {
     else if (name === 'check') play('check', now);
     else if (name === 'summit') { duckTo(now, [[0, 3]]); play('summit', now); }
   };
-  M.setOn = function (on) { M.on = on; try { localStorage.setItem('omgMusic', on ? '1' : '0'); } catch (_) {} };
+  M.setOn = function (on) { M.on = on; try { sessionStorage.setItem('omgMusic', on ? '1' : '0'); } catch (_) {} };
   M.setStyle = function () {};
   M._out = () => out;  // for the sound tests
   M.update = function (dt, t, slow, live) {
@@ -9133,8 +9134,8 @@ $('again').addEventListener('click', () => { initAudio(); $('win').classList.rem
 </script>
 <svg width="0" height="0" style="position:absolute"><filter id="grade" color-interpolation-filters="sRGB"><feColorMatrix in="SourceGraphic" type="matrix" values="0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0" result="l"/><feComponentTransfer in="l" result="g"><feFuncR type="table" tableValues="0.000 0.000 0.014 0.030 0.052 0.085 0.158 0.226 0.375 0.545 0.680 0.760 0.806 0.842 0.864 0.881 0.889 0.898 0.904 0.914 0.920 0.928 0.950 0.993 0.993 0.994 0.994 0.995 0.996 0.996 0.996 0.997 1.000"/><feFuncG type="table" tableValues="0.000 0.000 0.008 0.018 0.031 0.053 0.111 0.164 0.284 0.426 0.554 0.627 0.681 0.722 0.751 0.776 0.788 0.802 0.811 0.824 0.831 0.843 0.870 0.971 0.973 0.976 0.977 0.979 0.984 0.984 0.985 0.988 1.000"/><feFuncB type="table" tableValues="0.000 0.000 0.004 0.008 0.016 0.030 0.070 0.110 0.197 0.308 0.403 0.455 0.504 0.539 0.568 0.596 0.612 0.629 0.640 0.655 0.664 0.677 0.711 0.905 0.910 0.914 0.917 0.921 0.929 0.930 0.932 0.937 0.960"/></feComponentTransfer><feComposite in="g" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.75" k3="0.25" k4="0"/></filter></svg><script>(function(){ let on = !/nograde/.test(location.hash); const ap = () => document.querySelectorAll('canvas').forEach(c => { if (c.width > 200) c.style.filter = on ? 'url(#grade)' : ''; });
   setInterval(ap, 1000); ap(); addEventListener('keydown', e => { if (e.key === 'g' || e.key === 'G') { on = !on; ap(); } }); })();</script>
-<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v20 · 7 Dec 16:40</div>
-<script>window.__VER = 'v20 · 7 Dec 16:40'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
+<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v21 · 7 Dec 16:55</div>
+<script>window.__VER = 'v21 · 7 Dec 16:55'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
 <div id="pz" style="position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(10,6,2,.6);color:#f6e2bd;font:600 26px 'Cormorant Garamond',Georgia,serif;text-shadow:0 2px 10px #000">Paused · tap to go on</div>
 <script>(function(){
   const pz = document.getElementById('pz');

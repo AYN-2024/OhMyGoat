@@ -8611,7 +8611,7 @@ function poseTigerR() {
   if (climbing) { T.pose = 'tiger-4-climb'; T.rot *= 0.8; T.face = goat.x >= T.x ? 1 : -1; }
   else { if (Math.abs(p.dx) > 2) T.face = p.dx > 0 ? 1 : -1; T.pose = 'tiger-1-stalk'; const tr = Math.atan2(p.dy, Math.abs(p.dx)) * 0.5 * T.face; T.rot += (tr - T.rot) * 0.2; }
 }
-function caught() {
+function caught() { goat.lpx = undefined; goat.flop = 0;
   const T = tiger; T.state = 'swipe'; T.pose = 'tiger-5-swipe'; T.t = 0; T.rot = 0; T.x = goat.x - 30 * T.face; T.y = goat.y;
   goat.state = 'dead'; goat.dead = 0; goat.vx = 0; goat.vy = 0; goat.spin = 0; goat.on = null; goat.held = 1; goat.onBack = 0; goat.compress = 0;
   if (!T.rk) T.rk = 'L'; { const s = rNear(T.rk, goat.x, goat.y), q = rAt(T.rk, rLedgeBelow(T.rk, s - 9)); T.cx0 = goat.x - 40 * T.face; T.cy0 = goat.y; T.cx1 = q.x; T.cy1 = q.y; }
@@ -8744,6 +8744,16 @@ function goatUpdate(dt, rdt) {
       else { T.pose = 'tiger-2-crouch'; g.rot = g.face * HR; if (k > 2.3) { flash = Math.max(flash, Math.min(0.6, (k - 2.3) * 1.2)); flashCol = '0,0,0'; } }
       if (k >= 0.18) { const [mx, my] = mouth(); g.x = mx + T.face * 20; g.y = my + (window.__HY !== undefined ? +window.__HY : 150); }
       g.seq = 'goat-jump'; g.af = 36; g.vx = 0; g.vy = 0;
+      if (!/stiff/.test(location.hash)) { // limp: pendulum from the jaws, lagging the tiger
+        const [mx, my] = mouth(), d = Math.max(rdt, 1 / 240);
+        if (g.lpx === undefined) { g.lpx = mx; g.lvx = 0; g.la = 0; g.lav = 0; g.lf = g.face; }
+        if (g.lf !== g.face) { g.lf = g.face; g.la = -g.la; g.lav = -g.lav; g.lvx = (mx - g.lpx) / d; } // tiger turned round with it
+        const vx = (mx - g.lpx) / d, ax = (vx - g.lvx) / d; g.lpx = mx; g.lvx = vx;
+        if (k >= 0.18 && !g.flop) { g.flop = 1; g.lav += -g.face * 4; } // the bite: one loose flop
+        g.lav += (-ax * 0.0007 - g.la * 38 - g.lav * 3.2) * d; g.la += g.lav * d; g.la = Math.max(-0.45, Math.min(0.45, g.la));
+        const moving = k >= 0.45 && k < 1.5, bob = moving ? Math.sin(k * Math.PI * 2 * 2.1) : 0;
+        g.rot += g.la + bob * 0.05 * g.face; g.y += Math.abs(bob) * -5;
+      }
       if (k > 3.0) { g.held = 0; respawn(); } return;
     }
     if (g.state === 'dead') { g.dead += rdt; g.rot += g.spin * dt; g.seq = 'goat-jump'; g.af = 26; if (g.dead > 0.75) respawn(); return; }
@@ -9127,7 +9137,7 @@ function frame(ts) {
   if (window.__MUSIC) { const d = Math.hypot(goat.x - tiger.x, goat.y - tiger.y); __MUSIC.update(rdt * tScale, Math.max(0, Math.min(1, 1 - (d - 150) / 1100)), 1 - Math.min(1, (tScale - TUNE.slow) / (1 - TUNE.slow)), S === 'play' || S === 'dying'); }
   requestAnimationFrame(frame);
 }
-window.__omg = { PLAT, get meter() { return meter; }, set meter(v) { meter = v; }, get tScale() { return tScale; }, up, TC, TR, rNear, goatSide, get HERO() { return HERO; }, REGROW, startBounceTest, get BOUNCE() { return BOUNCE; }, goat, tiger, holds: () => holds, aim, get S() { return S; }, simulate, launchWith(vx, vy) { aim.vx = vx; aim.vy = vy; aim.pull = Math.min(1, Math.hypot(vx, vy) / VMAX); aim.valid = true; launch(); }, G, VMAX, DRAG_FULL, startRun, cam, get stats() { return stats; }, smp: () => Object.keys(SMP).filter(k => has(k)) };
+window.__omg = { caught: () => caught(), PLAT, get meter() { return meter; }, set meter(v) { meter = v; }, get tScale() { return tScale; }, up, TC, TR, rNear, goatSide, get HERO() { return HERO; }, REGROW, startBounceTest, get BOUNCE() { return BOUNCE; }, goat, tiger, holds: () => holds, aim, get S() { return S; }, simulate, launchWith(vx, vy) { aim.vx = vx; aim.vy = vy; aim.pull = Math.min(1, Math.hypot(vx, vy) / VMAX); aim.valid = true; launch(); }, G, VMAX, DRAG_FULL, startRun, cam, get stats() { return stats; }, smp: () => Object.keys(SMP).filter(k => has(k)) };
 addEventListener('resize', resize);
 LIT.onFeel = P => { G = P.G; VMAX = P.VMAX; TUNE.slow = P.slow; TUNE.meter = P.meter; LIFE.L = P.lifeL; LIFE.C = P.lifeC; LIFE.N = P.lifeN; REGROW.t = P.regrow;
   for (const h of holds) if (!h.solid && h.state === 'ok') h.life = LIFE[h.type]; };
@@ -9149,8 +9159,8 @@ $('again').addEventListener('click', () => { initAudio(); $('win').classList.rem
 </script>
 <svg width="0" height="0" style="position:absolute"><filter id="grade" color-interpolation-filters="sRGB"><feColorMatrix in="SourceGraphic" type="matrix" values="0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0" result="l"/><feComponentTransfer in="l" result="g"><feFuncR type="table" tableValues="0.000 0.000 0.014 0.030 0.052 0.085 0.158 0.226 0.375 0.545 0.680 0.760 0.806 0.842 0.864 0.881 0.889 0.898 0.904 0.914 0.920 0.928 0.950 0.993 0.993 0.994 0.994 0.995 0.996 0.996 0.996 0.997 1.000"/><feFuncG type="table" tableValues="0.000 0.000 0.008 0.018 0.031 0.053 0.111 0.164 0.284 0.426 0.554 0.627 0.681 0.722 0.751 0.776 0.788 0.802 0.811 0.824 0.831 0.843 0.870 0.971 0.973 0.976 0.977 0.979 0.984 0.984 0.985 0.988 1.000"/><feFuncB type="table" tableValues="0.000 0.000 0.004 0.008 0.016 0.030 0.070 0.110 0.197 0.308 0.403 0.455 0.504 0.539 0.568 0.596 0.612 0.629 0.640 0.655 0.664 0.677 0.711 0.905 0.910 0.914 0.917 0.921 0.929 0.930 0.932 0.937 0.960"/></feComponentTransfer><feComposite in="g" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.75" k3="0.25" k4="0"/></filter></svg><script>(function(){ let on = !/nograde/.test(location.hash); const ap = () => document.querySelectorAll('canvas').forEach(c => { if (c.width > 200) c.style.filter = on ? 'url(#grade)' : ''; });
   setInterval(ap, 1000); ap(); addEventListener('keydown', e => { if (e.key === 'g' || e.key === 'G') { on = !on; ap(); } }); })();</script>
-<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v23 · 7 Dec 17:12</div>
-<script>window.__VER = 'v23 · 7 Dec 17:12'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
+<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v24 · 7 Dec 21:55</div>
+<script>window.__VER = 'v24 · 7 Dec 21:55'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
 <div id="pz" style="position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(10,6,2,.6);color:#f6e2bd;font:600 26px 'Cormorant Garamond',Georgia,serif;text-shadow:0 2px 10px #000">Paused · tap to go on</div>
 <script>(function(){
   const pz = document.getElementById('pz');

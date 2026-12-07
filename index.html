@@ -7994,7 +7994,8 @@ window.__MUSIC = (function () {
   // build into the current Tone context (also used by the offline preview renderer)
   M.build = function (style, transport, dest) {
     const Tn = T(); loops = []; nodes = [];
-    out = new Tn.Volume(-3); /* -8 was too quiet on phone speakers */ out.connect(dest || Tn.getDestination());
+    out = new Tn.Volume(-4); /* -8 was too quiet on phone speakers */
+    const lim = new Tn.Compressor({ threshold: -10, ratio: 12, attack: 0.003, release: 0.15 }); out.connect(lim); lim.connect(dest || Tn.getDestination()); /* 13:41 "noisy and breaking": catch peaks before they clip */
     duck = new Tn.Gain(1); duck.connect(out); lp = new Tn.Filter(18000, 'lowpass'); lp.connect(duck);
     cfg = BUILD[style](transport || Tn.Transport);
     // cue instruments (big moments): not ducked, own room
@@ -8008,13 +8009,16 @@ window.__MUSIC = (function () {
     return M;
   };
   // p: climb progress 0..1, k: tiger closeness 0..1, slow: 0..1, on: audible, t: Tone time
+  // 13:41 "noisy and breaking": re-ramping every param 60 times a second made zipper clicks; ramp only on a real change
+  const last = new Map();
+  const ramp = (prm, v, r, time, eps) => { const o = last.get(prm); if (o !== undefined && Math.abs(o - v) <= eps && time === undefined) return; last.set(prm, v); prm.rampTo(v, r, time); };
   M.mix = function (p, k, slow, on, time) {
     if (!cfg) return; const v = on ? M.vol : 0, r = 0.8;
-    layers.forEach((g, i) => { const a = Math.max(0, Math.min(1, (p - cfg.at[i]) / 0.08 + (i === 3 ? (k - 0.55) * 4 : 0))); g.gain.rampTo(v * cfg.levels[i] * a, r, time); });
-    tens.g.gain.rampTo(v * cfg.tens * Math.max(0, (k - 0.45) / 0.55) * 4, 0.3, time);
-    if (tens.trem) tens.trem.frequency.rampTo(5 + 9 * k, 0.3, time);
-    if (tens.df) tens.df.frequency.rampTo(400 + 1600 * k * k, 0.3, time);
-    lp.frequency.rampTo(18000 - 15000 * slow, 0.2, time);  // floor 3 kHz: 1.2 kHz made slow-mo silent on phones
+    layers.forEach((g, i) => { const a = Math.max(0, Math.min(1, (p - cfg.at[i]) / 0.08 + (i === 3 ? (k - 0.55) * 4 : 0))); ramp(g.gain, v * cfg.levels[i] * a, r, time, 0.01); });
+    ramp(tens.g.gain, v * cfg.tens * Math.max(0, (k - 0.45) / 0.55) * 4, 0.3, time, 0.01);
+    if (tens.trem) ramp(tens.trem.frequency, 5 + 9 * k, 0.3, time, 0.5);
+    if (tens.df) ramp(tens.df.frequency, 400 + 1600 * k * k, 0.3, time, 40);
+    ramp(lp.frequency, 18000 - 15000 * slow, 0.2, time, 300);  // floor 3 kHz: 1.2 kHz made slow-mo silent on phones
   };
   // ---------- big moments. Keys per style: root, minor triad up high, resolving major chord, bell notes
   const KEY = { western: { r: 'A', m: ['A3', 'C4', 'E4', 'A4'], M: ['A3', 'C#4', 'E4', 'A4'], d: ['F3', 'A3', 'C4'], b: ['E5', 'A5'] },
@@ -8023,7 +8027,7 @@ window.__MUSIC = (function () {
     cine: { r: 'D', m: ['D3', 'F3', 'A3', 'D4'], M: ['D3', 'F#3', 'A3', 'D4'], d: ['Bb2', 'D3', 'F3'], b: ['A5', 'D6'] } };
   M.dead = false;
   M.cue = function (name, at) {
-    if (!M.ready || !stab) return; const Tn = T(), now = Math.max(at !== undefined ? at : Tn.now(), (M.lastCue || 0) + 0.01), K = KEY[M.style], mv = M.on ? 1 : 0; M.lastCue = now;
+    if (!M.ready || !stab) return; const Tn = T(), now = Math.max(at !== undefined ? at : Tn.immediate() + 0.03, (M.lastCue || 0) + 0.01), K = KEY[M.style], mv = M.on ? 1 : 0; M.lastCue = now;
     if (name === 'near') {          // biggest hit of the game, then near silence (the reference video's shape)
       boom.triggerAttackRelease(K.r + '1', '2n', now, 1); hitN.triggerAttackRelease('4n', now, 0.9);
       if (mv) stab.triggerAttackRelease(K.m, '2n', now + 0.02, 0.8);
@@ -8051,6 +8055,8 @@ window.__MUSIC = (function () {
   M.start = async function () {
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}  // iPhone: play even with the silent switch on
     if (M.ready || !window.Tone) return;
+    // 13:41 "breaking": a busy frame (>100 ms) made notes miss their slot; schedule further ahead, bigger audio buffer
+    try { Tone.getContext().lookAhead = 0.25; } catch (_) {}  // (a new Tone.Context here left the music silent)
     try { await Tone.start(); M.build(M.style); Tone.Transport.start('+0.05'); M.ready = true; } catch (e) { console.warn('[music] off', e); }
   };
   M.setOn = function (on) { M.on = on; try { localStorage.setItem('omgMusic', on ? '1' : '0'); } catch (_) {} };
@@ -8375,6 +8381,10 @@ function respawn() {
 
 // ===== audio =====
 let AC = null, master, lp, windG, noiseBuf;
+['pointerdown', 'pointerup', 'touchend', 'keydown', 'click'].forEach(ev => addEventListener(ev, function first() {
+  try { initAudio(); } catch (_) {}
+  if (window.__MUSIC && __MUSIC.ready) ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click'].forEach(e2 => removeEventListener(e2, first, true));
+}, true));
 function initAudio() {
   if (window.__MUSIC) __MUSIC.start();
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
@@ -8543,12 +8553,13 @@ function aimVel() {
   aim.akey = key; aim.abest = null;
   if (aim.valid && (goat.state === 'ground' || goat.coyote > 0)) { // aim assist toward a foothold
     const sm0 = simulate(goat.x, goat.y, aim.vx, aim.vy, null, 2.4);
-    if (!(sm0.land && sm0.land.hold && sm0.land.hold !== goat.on)) {
+    const goodL = l => !!(l && ((l.hold && l.hold !== goat.on) || (l.plat && (l.plat === PLAT.summit || (l.plat === PLAT.column && goat.on !== PLAT.column)))));
+    if (!goodL(sm0.land)) {
       const a0 = Math.atan2(aim.vy, aim.vx); let best = null;
       for (let da = -20; da <= 20; da += 4) for (let dk = -0.3; dk <= 0.301; dk += 0.075) {
         const mm = Math.min(VMAX, m * (1 + dk)), a = a0 + da * Math.PI / 180, vx = Math.cos(a) * mm, vy = Math.sin(a) * mm;
         const sm = simulate(goat.x, goat.y, vx, vy, null, 2.4);
-        if (sm.land && sm.land.hold && sm.land.hold !== goat.on) { const c = Math.abs(da) / 20 + Math.abs(dk) / 0.3; if (!best || c < best.c) best = { c, vx, vy }; }
+        if (goodL(sm.land)) { const c = Math.abs(da) / 20 + Math.abs(dk) / 0.3; if (!best || c < best.c) best = { c, vx, vy }; }
       }
       if (best) { aim.vx = best.vx; aim.vy = best.vy; aim.assist = 1; aim.abest = best; }
     }
@@ -9254,7 +9265,7 @@ function frame(ts) {
   const rdt = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts;
   update(rdt); render(); if (LITON()) LIT.draw();
   if (S === 'play' && tiger.state === 'follow' && AC) { const dd = Math.hypot(goat.x - tiger.x, goat.y - tiger.y); if (dd < 380 && realT - (tiger.brT || -9) > 4) { tiger.brT = realT; SFX.breath(1 - dd / 380 * 0.6); } }
-  if (window.__MUSIC) { const d = Math.hypot(goat.x - tiger.x, goat.y - tiger.y); __MUSIC.update(rdt * tScale, Math.max(0, Math.min(1, 1 - (d - 150) / 1100)), 1 - Math.min(1, (tScale - TUNE.slow) / (1 - TUNE.slow)), S === 'play' || S === 'dying'); }
+  if (window.__MUSIC) { const d = Math.hypot(goat.x - tiger.x, goat.y - tiger.y); __MUSIC.update(rdt * tScale, Math.max(0, Math.min(1, 1 - (d - 150) / 1100)), 1 - Math.min(1, (tScale - TUNE.slow) / (1 - TUNE.slow)), S === 'play' || S === 'dying' || S === 'title'); }
   requestAnimationFrame(frame);
 }
 window.__omg = { PLAT, get meter() { return meter; }, set meter(v) { meter = v; }, get tScale() { return tScale; }, up, TC, TR, rNear, goatSide, get HERO() { return HERO; }, REGROW, startBounceTest, get BOUNCE() { return BOUNCE; }, goat, tiger, holds: () => holds, aim, get S() { return S; }, simulate, launchWith(vx, vy) { aim.vx = vx; aim.vy = vy; aim.pull = Math.min(1, Math.hypot(vx, vy) / VMAX); aim.valid = true; launch(); }, G, VMAX, DRAG_FULL, startRun, cam, get stats() { return stats; }, smp: () => Object.keys(SMP).filter(k => has(k)) };
@@ -9279,8 +9290,8 @@ $('again').addEventListener('click', () => { initAudio(); $('win').classList.rem
 </script>
 <svg width="0" height="0" style="position:absolute"><filter id="grade" color-interpolation-filters="sRGB"><feColorMatrix in="SourceGraphic" type="matrix" values="0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0" result="l"/><feComponentTransfer in="l" result="g"><feFuncR type="table" tableValues="0.000 0.000 0.014 0.030 0.052 0.085 0.158 0.226 0.375 0.545 0.680 0.760 0.806 0.842 0.864 0.881 0.889 0.898 0.904 0.914 0.920 0.928 0.950 0.993 0.993 0.994 0.994 0.995 0.996 0.996 0.996 0.997 1.000"/><feFuncG type="table" tableValues="0.000 0.000 0.008 0.018 0.031 0.053 0.111 0.164 0.284 0.426 0.554 0.627 0.681 0.722 0.751 0.776 0.788 0.802 0.811 0.824 0.831 0.843 0.870 0.971 0.973 0.976 0.977 0.979 0.984 0.984 0.985 0.988 1.000"/><feFuncB type="table" tableValues="0.000 0.000 0.004 0.008 0.016 0.030 0.070 0.110 0.197 0.308 0.403 0.455 0.504 0.539 0.568 0.596 0.612 0.629 0.640 0.655 0.664 0.677 0.711 0.905 0.910 0.914 0.917 0.921 0.929 0.930 0.932 0.937 0.960"/></feComponentTransfer><feComposite in="g" in2="SourceGraphic" operator="arithmetic" k1="0" k2="0.75" k3="0.25" k4="0"/></filter></svg><script>(function(){ let on = !/nograde/.test(location.hash); const ap = () => document.querySelectorAll('canvas').forEach(c => { if (c.width > 200) c.style.filter = on ? 'url(#grade)' : ''; });
   setInterval(ap, 1000); ap(); addEventListener('keydown', e => { if (e.key === 'g' || e.key === 'G') { on = !on; ap(); } }); })();</script>
-<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v16 · 7 Dec 13:05</div>
-<script>window.__VER = 'v16 · 7 Dec 13:05'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
+<div id="ver" style="position:fixed;right:10px;bottom:6px;z-index:6;font:500 11px Georgia,serif;color:rgba(246,226,189,.45);pointer-events:none">v17 · 7 Dec 14:00</div>
+<script>window.__VER = 'v17 · 7 Dec 14:00'; if (window.Capacitor || /nover/.test(location.hash)) document.getElementById("ver").style.display = "none";</script>
 <div id="pz" style="position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(10,6,2,.6);color:#f6e2bd;font:600 26px 'Cormorant Garamond',Georgia,serif;text-shadow:0 2px 10px #000">Paused · tap to go on</div>
 <script>(function(){
   const pz = document.getElementById('pz');

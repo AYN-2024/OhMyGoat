@@ -7937,13 +7937,13 @@ window.__MUSIC = (function () {
       const b0 = bus(0), b1 = bus(0), b2 = bus(0), b3 = bus(0), bt = bus(0);
       // L0: soft string pad (cinematic bed) + plucked bass on 1 and 3
       const pad = new (T().PolySynth)(T().Synth, { oscillator: { type: 'fatsawtooth', count: 3, spread: 30 }, envelope: { attack: 1.8, decay: 0.5, sustain: 0.8, release: 2.5 } });
-      pad.connect(new (T().Filter)(700, 'lowpass').connect(b0)); pad.volume.value = -9;
+      pad.connect(new (T().Filter)(1800, 'lowpass').connect(b0)); pad.volume.value = -9;  // 700 Hz was below what phone speakers play
       const bass = pluck(1.6, 120, 3, 'triangle').connect(b0); b0.connect(R);
       seq((t, s, bar) => { const c = chords[bar % 4]; if (s === 0) { bass.triggerAttackRelease(c[0], '2n', t); pad.triggerAttackRelease(c.slice(1), '1m', t, 0.35); } if (s === 4) bass.triggerAttackRelease(c[1], '2n', t); }, '8n', 8);
       // L1: guitar, sparser than the pure western (gaps breathe)
       const gtr = pluck(0.9, 260, 4.2).connect(b1); b1.connect(R);
       const arp = [1, 0, 3, 2, 1, 0, 2, 3], on = [1, 0, 1, 1, 1, 0, 1, 0];
-      seq((t, s, bar) => { if (on[s] || bar % 2) gtr.triggerAttackRelease(chords[bar % 4][arp[s] || 1], '4n', t, 0.65); }, '8n', 8);
+      seq((t, s, bar) => { if (on[s] || bar % 2) gtr.triggerAttackRelease(chords[bar % 4][arp[s] || 1].replace(/\d/, d => +d + 1), '4n', t, 0.65); }, '8n', 8);  // an octave up so phone speakers carry it
       // L2: the whistle, with a low string line an octave under it
       const vib = new (T().Vibrato)(5.5, 0.12); nodes.push(vib);
       const wh = new (T().Synth)({ oscillator: { type: 'sine' }, envelope: { attack: 0.08, decay: 0.1, sustain: 0.85, release: 0.6 }, portamento: 0.06 }).connect(vib); vib.connect(b2);
@@ -7963,7 +7963,7 @@ window.__MUSIC = (function () {
       const hat = new (T().NoiseSynth)({ envelope: { attack: 0.001, decay: 0.03, sustain: 0 } }).connect(new (T().Filter)(8000, 'highpass').connect(bt)); bt.connect(R);
       seq((t, s, bar) => { if (s === 0) str.triggerAttackRelease(chords[bar % 4].slice(1).map(n => n.replace(/\d/, d => +d + 1)), '1m', t, 0.45); if (s % 2 === 0) hat.triggerAttackRelease('32n', t, 0.25); }, '16n', 16);
       layers = [b0, b1, b2, b3]; tens = { g: bt, trem };
-      return { levels: [0.5, 0.42, 0.18, 0.45], tens: 0.05, at: [-1, 0.12, 0.4, 0.68] };
+      return { levels: [0.5, 0.42, 0.18, 0.45], tens: 0.05, at: [-1, -1, 0.4, 0.68] };  // guitar from the first second: phones can't play the bass/pad alone
     },
     cine(tr) { // D minor ostinato: soft pad, marimba 8ths, taiko, high strings. Modern trailer-light.
       tr.bpm.value = 100;
@@ -7994,7 +7994,7 @@ window.__MUSIC = (function () {
   // build into the current Tone context (also used by the offline preview renderer)
   M.build = function (style, transport, dest) {
     const Tn = T(); loops = []; nodes = [];
-    out = new Tn.Volume(-8); out.connect(dest || Tn.getDestination());
+    out = new Tn.Volume(-3); /* -8 was too quiet on phone speakers */ out.connect(dest || Tn.getDestination());
     duck = new Tn.Gain(1); duck.connect(out); lp = new Tn.Filter(18000, 'lowpass'); lp.connect(duck);
     cfg = BUILD[style](transport || Tn.Transport);
     // cue instruments (big moments): not ducked, own room
@@ -8014,7 +8014,7 @@ window.__MUSIC = (function () {
     tens.g.gain.rampTo(v * cfg.tens * Math.max(0, (k - 0.45) / 0.55) * 4, 0.3, time);
     if (tens.trem) tens.trem.frequency.rampTo(5 + 9 * k, 0.3, time);
     if (tens.df) tens.df.frequency.rampTo(400 + 1600 * k * k, 0.3, time);
-    lp.frequency.rampTo(18000 - 16800 * slow, 0.2, time);
+    lp.frequency.rampTo(18000 - 15000 * slow, 0.2, time);  // floor 3 kHz: 1.2 kHz made slow-mo silent on phones
   };
   // ---------- big moments. Keys per style: root, minor triad up high, resolving major chord, bell notes
   const KEY = { western: { r: 'A', m: ['A3', 'C4', 'E4', 'A4'], M: ['A3', 'C#4', 'E4', 'A4'], d: ['F3', 'A3', 'C4'], b: ['E5', 'A5'] },
@@ -8049,6 +8049,7 @@ window.__MUSIC = (function () {
     }
   };
   M.start = async function () {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (_) {}  // iPhone: play even with the silent switch on
     if (M.ready || !window.Tone) return;
     try { await Tone.start(); M.build(M.style); Tone.Transport.start('+0.05'); M.ready = true; } catch (e) { console.warn('[music] off', e); }
   };
@@ -8375,7 +8376,7 @@ function initAudio() {
   if (window.__MUSIC) __MUSIC.start();
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
   try {
-    AC = new (window.AudioContext || window.webkitAudioContext)();
+    AC = new (window.AudioContext || window.webkitAudioContext)(); window.__AC = AC;
     master = AC.createGain(); master.gain.value = 0.9;
     lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 18000;
     master.connect(lp); lp.connect(AC.destination);
@@ -9226,7 +9227,7 @@ $('again').addEventListener('click', () => { initAudio(); $('win').classList.rem
 <div id="pz" style="position:fixed;inset:0;z-index:40;display:none;align-items:center;justify-content:center;background:rgba(10,6,2,.6);color:#f6e2bd;font:600 26px 'Cormorant Garamond',Georgia,serif;text-shadow:0 2px 10px #000">Paused · tap to go on</div>
 <script>(function(){
   const pz = document.getElementById('pz');
-  function ctxs() { const a = []; try { if (typeof AC !== 'undefined' && AC) a.push(AC); } catch (_) {} try { if (window.Tone) a.push(Tone.getContext().rawContext); } catch (_) {} return a; }
+  function ctxs() { const a = []; if (window.__AC) a.push(window.__AC); try { if (window.Tone) a.push(Tone.getContext().rawContext); } catch (_) {} return a; }
   function go() { pz.style.display = 'none'; window.__paused = false; ctxs().forEach(c => { try { c.resume(); } catch (_) {} }); }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { window.__paused = true; ctxs().forEach(c => { try { c.suspend(); } catch (_) {} }); }
